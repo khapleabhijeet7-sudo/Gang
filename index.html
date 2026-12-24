@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CREATOR // 3D Combat Arena</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <div id="game"></div>
+
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark">C</span><div><b>CREATOR</b><small>COMBAT ARENA</small></div></div>
+    <div class="match"><div class="score"><span id="blueScore">00</span><i>:</i><span id="redScore">00</span></div><small>BOT SKIRMISH</small></div>
+    <div class="top-right"><span class="live-dot"></span> TRAINING SIMULATION <button id="soundBtn" title="Toggle sound">♫</button></div>
+  </header>
+
+  <section class="mission panel">
+    <div class="eyebrow">CURRENT OBJECTIVE</div>
+    <h2>Secure the outpost</h2>
+    <p>Tag the training bots and stay in the arena.</p>
+    <div class="mission-progress"><span id="missionFill"></span></div>
+    <small><span id="missionCount">0</span> / 10 TAGS</small>
+  </section>
+
+  <div class="status panel">
+    <div class="status-title"><span>OPERATOR</span><b>LVL 01</b></div>
+    <div class="health-label"><span>HEALTH</span><b id="healthText">100</b></div>
+    <div class="bar"><span id="healthBar"></span></div>
+    <div class="health-label armor-label"><span>ARMOR</span><b>75</b></div>
+    <div class="bar armor"><span></span></div>
+  </div>
+
+  <div class="crosshair" id="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+  <div id="hitmarker" class="hitmarker">✕</div>
+  <div id="toast" class="toast">READY</div>
+
+  <div class="bottom-left">
+    <div class="radar panel"><div class="radar-grid"></div><span class="radar-player"></span><span class="radar-dot d1"></span><span class="radar-dot d2"></span><span class="radar-dot d3"></span><small>RADAR // LOCAL</small></div>
+    <div class="controls-hint panel"><b>CONTROLS</b><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span><span><kbd>SHIFT</kbd> Sprint</span><span><kbd>SPACE</kbd> Jump</span><span><kbd>R</kbd> Reload</span><span><kbd>ESC</kbd> Pause</span></div>
+  </div>
+
+  <div class="weapon-card panel">
+    <div class="weapon-type">PRIMARY / ASSAULT</div>
+    <div class="weapon-name">VX-7 <span>RIFLE</span></div>
+    <div class="ammo"><strong id="ammo">30</strong><i>/</i><span id="reserve">120</span></div>
+    <div class="ammo-caption">MAGAZINE <span>5.56 MM</span></div>
+    <div class="ammo-line"><span></span></div>
+  </div>
+
+  <div class="action-hint">CLICK TO LOCK MOUSE <span>•</span> AIM & FIRE</div>
+
+  <div id="overlay" class="overlay">
+    <div class="overlay-card">
+      <div class="overlay-logo"><span class="brand-mark">C</span> CREATOR <span class="tiny">GAMES</span></div>
+      <div class="eyebrow">TACTICAL TRAINING // SECTOR 07</div>
+      <h1>COMBAT<br><em>ARENA</em></h1>
+      <p>A browser-based 3D shooter prototype. Enter the training zone, tag the bots, and test your aim.</p>
+      <div class="feature-row"><span>✦ REAL-TIME 3D</span><span>✦ BOT AI</span><span>✦ FREE ROAM</span></div>
+      <button id="startBtn">DEPLOY <span>→</span></button>
+      <small>WASD MOVE · MOUSE AIM · LEFT CLICK FIRE</small>
+    </div>
+  </div>
+
+  <div id="gameOver" class="overlay hidden">
+    <div class="overlay-card">
+      <div class="eyebrow">SIMULATION ENDED</div>
+      <h1>MISSION<br><em>COMPLETE</em></h1>
+      <p id="resultText">Training complete.</p>
+      <button id="restartBtn">PLAY AGAIN <span>↻</span></button>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+
+    const root = document.getElementById('game');
+    const overlay = document.getElementById('overlay');
+    const gameOver = document.getElementById('gameOver');
+    const startBtn = document.getElementById('startBtn');
+    const restartBtn = document.getElementById('restartBtn');
+    const toast = document.getElementById('toast');
+    const hitmarker = document.getElementById('hitmarker');
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x8fb5d3);
+    scene.fog = new THREE.Fog(0x8fb5d3, 34, 115);
+
+    const camera = new THREE.PerspectiveCamera(76, innerWidth / innerHeight, 0.1, 250);
+    camera.position.set(0, 1.7, 8);
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    root.appendChild(renderer.domElement);
+
+    scene.add(new THREE.HemisphereLight(0xdceeff, 0x4b5549, 2.1));
+    const sun = new THREE.DirectionalLight(0xffe1b2, 3.2);
+    sun.position.set(-24, 38, 18);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.camera.left = -55; sun.shadow.camera.right = 55;
+    sun.shadow.camera.top = 55; sun.shadow.camera.bottom = -55;
+    scene.add(sun);
+
+    const mat = (color, roughness=0.82, metalness=0.05) => new THREE.MeshStandardMaterial({color, roughness, metalness});
+    const concrete = mat(0x727b7b), dark = mat(0x303a3d), sand = mat(0xb7a88b), green = mat(0x455b4c), steel = mat(0x46545c, .38, .55);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(180, 180), mat(0x777c6b));
+    ground.rotation.x = -Math.PI/2; ground.position.y = -0.04; ground.receiveShadow = true; scene.add(ground);
+
+    // Modular training outpost: walls, containers, barriers and watch structures.
+    function box(w,h,d, material, x,y,z, shadow=true) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w,h,d), material);
+      m.position.set(x,y,z); m.castShadow = shadow; m.receiveShadow = true; scene.add(m); return m;
+    }
+    // Concrete lanes and cover
+    for (let i=-4;i<=4;i++) {
+      box(2.7, 0.95, 1.1, i%2 ? concrete : sand, i*5, .475, -5 - (i%2)*2);
+      box(1.2, 1.45, 1.2, dark, i*5+2, .725, 5);
+    }
+    // Buildings
+    box(18, 5.2, 2, concrete, 0, 2.6, -25);
+    box(12, 7, 2, dark, -20, 3.5, -17);
+    box(13, 6, 2, concrete, 21, 3, -19);
+    box(9, 2.5, 8, green, -22, 1.25, -29);
+    box(8, 2.5, 7, steel, 20, 1.25, -29);
+    // Tower and catwalk
+    box(7, 8, 7, dark, 0, 4, -34);
+    box(8.5, .35, 8.5, steel, 0, 8.2, -34);
+    box(9, .18, .18, steel, 0, 8.7, -38);
+    box(.18, .18, 8, steel, -4.4, 8.7, -34);
+    box(.18, .18, 8, steel, 4.4, 8.7, -34);
+    // Windows and panels
+    for (let x=-25; x<=25; x+=5) {
+      box(1.4, .9, .08, mat(0x8bb6c3,.25,.3), x, 3.5, -24.0, false);
+    }
+    // Crates
+    for (let i=0;i<15;i++) {
+      const x = Math.sin(i*9.1)*22, z = -3 - (i%5)*6;
+      const crate = box(1.4,1.3,1.4, i%2 ? green : sand, x,.65,z);
+      crate.rotation.y = (i%4)*.22;
+      for(let k=-1;k<=1;k++) box(1.42,.07,.07,steel,x,.65+k*.42,z,false);
+    }
+    // Light poles
+    for (const [x,z] of [[-28,-8],[28,-8],[-28,18],[28,18]]) {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.09,.13,6,8), dark);
+      pole.position.set(x,3,z); pole.castShadow=true; scene.add(pole);
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(.8,.18,.35), mat(0xffe3a1,.2));
+      lamp.position.set(x,6,z); scene.add(lamp);
+    }
+    // Distant rocky hills
+    for(let i=0;i<22;i++){
+      const rock = new THREE.Mesh(new THREE.ConeGeometry(5+Math.random()*7, 10+Math.random()*17, 5), mat(i%2?0x647b81:0x7b8988));
+      rock.position.set((i-11)*10, 2, -62-Math.random()*16); rock.rotation.y=Math.random()*2; rock.castShadow=true; scene.add(rock);
+    }
+
+    // Player and weapon are attached to camera.
+    const player = {health:100, ammo:30, reserve:120, score:0, running:false, dead:false, yVelocity:0, onGround:true};
+    const weapon = new THREE.Group();
+    const gunBody = new THREE.Mesh(new THREE.BoxGeometry(.22,.2,.72), steel);
+    gunBody.position.set(.34,-.28,-.65); weapon.add(gunBody);
+    const barrel = new THREE.Mesh(new THREE.CylinderGeometry(.045,.055,.55,12), dark);
+    barrel.rotation.x=Math.PI/2; barrel.position.set(.34,-.23,-1.08); weapon.add(barrel);
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(.16,.18,.3), green); stock.position.set(.34,-.29,-.25); weapon.add(stock);
+    const sight = new THREE.Mesh(new THREE.BoxGeometry(.06,.08,.1), dark); sight.position.set(.34,-.15,-.67); weapon.add(sight);
+    camera.add(weapon); scene.add(camera);
+
+    // Bots are stylized training targets, not realistic people.
+    const bots = [];
+    function makeBot(x,z) {
+      const g = new THREE.Group();
+      const armor = mat(0x9b3e36), trim = mat(0x222b31), visor = mat(0xff684a,.2,.2);
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(.72,.9,.38), armor); torso.position.y=1.18; torso.castShadow=true; g.add(torso);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(.25,16,12), trim); head.position.y=1.86; head.castShadow=true; g.add(head);
+      const face = new THREE.Mesh(new THREE.BoxGeometry(.28,.1,.04), visor); face.position.set(0,1.88,.23); g.add(face);
+      for (const side of [-1,1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(.22,.68,.25), trim); leg.position.set(side*.2,.42,0); leg.castShadow=true; g.add(leg);
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(.2,.65,.23), armor); arm.position.set(side*.49,1.24,0); arm.rotation.z=side*.12; g.add(arm);
+      }
+      g.position.set(x,0,z); scene.add(g);
+      bots.push({group:g, health:100, alive:true, phase:Math.random()*7, origin:new THREE.Vector3(x,0,z), cooldown:1+Math.random()*2});
+    }
+    for(let i=0;i<10;i++) makeBot((Math.random()-.5)*42, -8-Math.random()*28);
+
+    const keys = {};
+    let yaw=0, pitch=0, started=false, lastTime=performance.now(), soundOn=true, fireCooldown=0, reloadTimer=0, toastTimer=0;
+    const raycaster = new THREE.Raycaster();
+    const center = new THREE.Vector2(0,0);
+    const clock = new THREE.Clock();
+    function showToast(message) { toast.textContent=message; toast.classList.add('show'); toastTimer=1.5; }
+    function updateHUD() {
+      document.getElementById('healthText').textContent=Math.max(0,Math.ceil(player.health));
+      document.getElementById('healthBar').style.width=Math.max(0,player.health)+'%';
+      document.getElementById('ammo').textContent=player.ammo;
+      document.getElementById('reserve').textContent=player.reserve;
+      document.getElementById('blueScore').textContent=String(player.score).padStart(2,'0');
+      document.getElementById('missionCount').textContent=player.score;
+      document.getElementById('missionFill').style.width=Math.min(100,player.score*10)+'%';
+    }
+    function startGame() {
+      if(player.dead) resetGame();
+      started=true; overlay.classList.add('hidden'); gameOver.classList.add('hidden');
+      renderer.domElement.requestPointerLock?.();
+      showToast('DEPLOYED — TAG THE BOTS');
+    }
+    startBtn.addEventListener('click', startGame);
+    restartBtn.addEventListener('click', () => { resetGame(); startGame(); });
+    document.getElementById('soundBtn').addEventListener('click', e => {soundOn=!soundOn; e.currentTarget.textContent=soundOn?'♫':'♪'; showToast(soundOn?'SOUND ON':'SOUND OFF');});
+    document.addEventListener('pointerlockchange', () => {
+      if(document.pointerLockElement !== renderer.domElement && started && !player.dead) {
+        started=false; overlay.classList.remove('hidden');
+        overlay.querySelector('h1').innerHTML='GAME<br><em>PAUSED</em>';
+        overlay.querySelector('.overlay-card p').textContent='Click deploy to resume the training simulation.';
+        startBtn.innerHTML='RESUME <span>→</span>';
+      }
+    });
+    document.addEventListener('mousemove', e => {
+      if(document.pointerLockElement !== renderer.domElement || !started) return;
+      yaw -= e.movementX*.0022; pitch -= e.movementY*.0022;
+      pitch = Math.max(-1.25,Math.min(1.25,pitch));
+    });
+    document.addEventListener('keydown', e => {
+      keys[e.code]=true;
+      if(e.code==='Space' && player.onGround && started){player.yVelocity=6.5;player.onGround=false;}
+      if(e.code==='KeyR' && started) reload();
+    });
+    document.addEventListener('keyup', e => keys[e.code]=false);
+    document.addEventListener('mousedown', e => {if(e.button===0 && started && document.pointerLockElement===renderer.domElement) shoot();});
+    function reload() {
+      if(reloadTimer>0 || player.ammo===30 || player.reserve<=0) return;
+      reloadTimer=1.25; showToast('RELOADING...');
+    }
+    function shoot() {
+      if(fireCooldown>0 || reloadTimer>0) return;
+      if(player.ammo<=0) {showToast('LOW AMMO — PRESS R'); return;}
+      player.ammo--; fireCooldown=.12; updateHUD();
+      weapon.position.z=.08;
+      setTimeout(()=>weapon.position.z=0,55);
+      if(soundOn) {
+        try {
+          const ctx=new (window.AudioContext||window.webkitAudioContext)();
+          const osc=ctx.createOscillator(), gain=ctx.createGain();
+          osc.type='sawtooth'; osc.frequency.setValueAtTime(115,ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(45,ctx.currentTime+.07);
+          gain.gain.setValueAtTime(.045,ctx.currentTime); gain.gain.exponentialRampToValueAtTime(.001,ctx.currentTime+.08);
+          osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime+.08);
+        } catch {}
+      }
+      raycaster.setFromCamera(center,camera);
+      const targets=bots.filter(b=>b.alive).flatMap(b=>b.group.children.map(obj=>({obj,bot:b})));
+      const hits=raycaster.intersectObjects(targets.map(t=>t.obj),false);
+      if(hits.length) {
+        const found=targets.find(t=>t.obj===hits[0].object);
+        if(found) {
+          found.bot.health-=50; hitmarker.classList.add('show'); setTimeout(()=>hitmarker.classList.remove('show'),100);
+          if(found.bot.health<=0) {
+            found.bot.alive=false; scene.remove(found.bot.group); player.score++;
+            document.getElementById('redScore').textContent=String(player.score).padStart(2,'0');
+            showToast('TARGET TAGGED +1');
+            if(player.score>=10) finishGame(true);
+          } else showToast('HIT CONFIRMED');
+          updateHUD();
+        }
+      }
+    }
+    function resetGame() {
+      player.health=100; player.ammo=30; player.reserve=120; player.score=0; player.dead=false;
+      for(const b of bots) scene.remove(b.group);
+      bots.length=0;
+      for(let i=0;i<10;i++) makeBot((Math.random()-.5)*42,-8-Math.random()*28);
+      camera.position.set(0,1.7,8); yaw=0;pitch=0;
+      overlay.querySelector('h1').innerHTML='COMBAT<br><em>ARENA</em>';
+      overlay.querySelector('.overlay-card p').textContent='A browser-based 3D shooter prototype. Enter the training zone, tag the bots, and test your aim.';
+      startBtn.innerHTML='DEPLOY <span>→</span>';
+      updateHUD();
+    }
+    function finishGame(won) {
+      player.dead=true; started=false; document.exitPointerLock?.();
+      gameOver.classList.remove('hidden');
+      document.getElementById('resultText').textContent=won?'All targets tagged. Sector secured!':'Your operator is down. Try the simulation again.';
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt=Math.min(clock.getDelta(),.04);
+      fireCooldown=Math.max(0,fireCooldown-dt);
+      if(reloadTimer>0) {
+        reloadTimer-=dt;
+        if(reloadTimer<=0) {
+          const need=30-player.ammo, amount=Math.min(need,player.reserve);
+          player.ammo+=amount; player.reserve-=amount; updateHUD(); showToast('MAGAZINE READY');
+        }
+      }
+      if(toastTimer>0 && (toastTimer-=dt)<=0) toast.classList.remove('show');
+      if(started && document.pointerLockElement===renderer.domElement) {
+        camera.rotation.order='YXZ'; camera.rotation.y=yaw; camera.rotation.x=pitch;
+        const speed=(keys.ShiftLeft||keys.ShiftRight)?10:6;
+        const forward=new THREE.Vector3(-Math.sin(yaw),0,-Math.cos(yaw));
+        const right=new THREE.Vector3(Math.cos(yaw),0,-Math.sin(yaw));
+        const move=new THREE.Vector3();
+        if(keys.KeyW) move.add(forward); if(keys.KeyS) move.sub(forward);
+        if(keys.KeyD) move.add(right); if(keys.KeyA) move.sub(right);
+        if(move.lengthSq()>0) {
+          move.normalize().multiplyScalar(speed*dt);
+          camera.position.x+=move.x; camera.position.z+=move.z;
+        }
+        player.yVelocity-=16*dt; camera.position.y+=player.yVelocity*dt;
+        if(camera.position.y<1.7){camera.position.y=1.7;player.yVelocity=0;player.onGround=true;}
+        camera.position.x=THREE.MathUtils.clamp(camera.position.x,-42,42);
+        camera.position.z=THREE.MathUtils.clamp(camera.position.z,-43,26);
+        // Training bots patrol nearby and periodically register simulated damage.
+        for(const b of bots) if(b.alive) {
+          b.phase+=dt;
+          b.group.position.x=b.origin.x+Math.sin(b.phase*.65)*1.8;
+          b.group.position.z=b.origin.z+Math.cos(b.phase*.45)*1.2;
+          b.group.rotation.y=Math.atan2(camera.position.x-b.group.position.x,camera.position.z-b.group.position.z);
+          b.cooldown-=dt;
+          const dist=b.group.position.distanceTo(camera.position);
+          if(dist<18 && b.cooldown<=0) {
+            b.cooldown=2.4+Math.random()*1.6;
+            player.health=Math.max(0,player.health-(2+Math.random()*4)); updateHUD();
+            if(player.health<=0) finishGame(false);
+          }
+        }
+      }
+      renderer.render(scene,camera);
+    }
+    addEventListener('resize',()=>{
+      camera.aspect=innerWidth/innerHeight; camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth,innerHeight); renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+    });
+    updateHUD(); animate();
+  </script>
+</body>
+</html>
